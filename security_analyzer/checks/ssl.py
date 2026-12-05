@@ -128,6 +128,8 @@ def _classify_ssl_error(exc: Exception) -> str:
         return "سلسلة الشهادات غير مكتملة (الخادم لا يرسل الشهادات الوسيطة) أو جهة الاعتماد غير موثوقة."
     if "CERTIFICATE_VERIFY_FAILED" in text:
         return "تعذّر التحقق من الثقة في الشهادة."
+    if "connection has been closed" in text or "eof" in text.lower():
+        return "أُغلق الاتصال أثناء المصافحة من جهة الخادم أو وسيط الشبكة (جدار حماية أو مانع)."
     return "فشل المصافحة الموثوقة مع الخادم."
 
 
