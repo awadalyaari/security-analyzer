@@ -1,0 +1,25 @@
+# ── الأسرار والبيئة ──
+.env
+.env.*
+!.env.example
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ── IDE وأنظمة التشغيل ──
+.idea/
+.vscode/
+.DS_Store
+*.log

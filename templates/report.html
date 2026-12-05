@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تقرير الفحص — {{ r.final_url }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+
+    <div class="brand">
+      <div class="logo">🛡️</div>
+      <div>
+        <h1>محلّل الأمان <small>تقرير فحص</small></h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="score-head">
+        <div class="score-circle" style="--p: {{ r.score }};">
+          <div class="num">{{ r.score }}<small>من 100</small></div>
+        </div>
+        <div class="grade-badge grade-{{ 'A_plus' if r.grade == 'A+' else r.grade }}">{{ r.grade }}</div>
+        <div class="meta">
+          <b>العنوان:</b> <code>{{ r.final_url }}</code><br>
+          <b>رمز الاستجابة:</b> {{ r.status_code }} · زمن الاستجابة {{ r.duration_ms }} ms<br>
+          <b>وقت الفحص:</b> {{ r.scanned_at }} (UTC)<br>
+          {% if r.redirects %}
+          <b>إعادة توجيه:</b> {{ r.redirects | length }} خطوة من <code>{{ r.url }}</code><br>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="chips">
+        <span class="chip">✔ ناجح: <b>{{ r.summary.passed }}</b></span>
+        <span class="chip">⚠ تحذير: <b>{{ r.summary.warnings }}</b></span>
+        <span class="chip">✘ فاشل: <b>{{ r.summary.failed }}</b></span>
+        <span class="chip">إجمالي الفحوصات: <b>{{ r.checks | length }}</b></span>
+      </div>
+    </div>
+
+    {% for c in r.checks %}
+    <div class="check {{ c.status }}">
+      <div class="check-head">
+        <h3>{{ c.title }}</h3>
+        <span class="pill {{ 'info' if c.status not in ['passed','warning','failed'] else c.status }}">
+          {{ {'passed': '✔ ناجح', 'warning': '⚠ تحذير', 'failed': '✘ فاشل', 'info': 'معلومة'}.get(c.status, c.status) }}
+        </span>
+        <span class="points">{% if c.max_points %}{{ c.points }}/{{ c.max_points }} نقطة{% else %}{{ '%+d' % c.points }} نقطة{% endif %}</span>
+        <span class="sev">الخطورة: {{ {'critical': 'حرج', 'high': 'عالٍ', 'medium': 'متوسط', 'low': 'منخفض', 'info': 'معلوماتي'}.get(c.severity, c.severity) }}</span>
+      </div>
+      <p>{{ c.details }}</p>
+      {% if c.recommendation and c.status in ['failed', 'warning'] %}
+      <p class="rec">{{ c.recommendation }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    <details class="headers">
+      <summary>عرض كل ترويسات الاستجابة ({{ r.headers | length }})</summary>
+      <table class="headers-tbl">
+        <tr><th>الترويسة</th><th>القيمة</th></tr>
+        {% for k, v in r.headers.items() %}
+        <tr><td><b>{{ k }}</b></td><td>{{ v }}</td></tr>
+        {% endfor %}
+      </table>
+    </details>
+
+    <div class="actions">
+      <a class="btn secondary" href="{{ url_for('index') }}">↩ فحص موقع آخر</a>
+    </div>
+
+    <p class="footer">
+      محلّل الأمان v{{ version }} — استخدم الأداة فقط على مواقع تملكها أو لديك إذن بفحصها.
+    </p>
+
+  </div>
+</body>
+</html>
