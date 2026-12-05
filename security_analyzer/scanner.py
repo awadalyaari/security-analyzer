@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import requests
 
 from .checks.base import compute_score, sort_checks
+from .checks.exposure import analyze_exposure
 from .checks.headers import analyze_headers
 from .checks.ssl import analyze_tls
 
@@ -120,6 +121,17 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
             # الفحص المستقل فشل غير متوقّعاً — لا نعطل نتيجة الرؤوس بسببه
             ssl_info = None
 
+    # ── فحص الملفات والمسارات المكشوفة (المرحلة الثالثة) ──
+    exposure_info: dict[str, Any] | None = None
+    try:
+        exposure = analyze_exposure(response.url, timeout, USER_AGENT)
+        checks.extend(exposure["checks"])
+        checks = sort_checks(checks)
+        exposure_info = exposure["info"]
+    except Exception:
+        # فشل غير متوقّع في فحص التعرض — لا نعطل بقية النتائج بسببه
+        exposure_info = None
+
     score, grade, summary = compute_score(checks)
 
     return {
@@ -136,4 +148,5 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
         "checks": checks,
         "headers": dict(response.headers),
         "ssl": ssl_info,
+        "exposure": exposure_info,
     }
