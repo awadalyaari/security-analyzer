@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 import requests
 
 from .checks.base import compute_score, sort_checks
+from .checks.content import analyze_content
+from .checks.dns import analyze_dns
 from .checks.exposure import analyze_exposure
 from .checks.headers import analyze_headers
 from .checks.ssl import analyze_tls
@@ -132,6 +134,28 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
         # فشل غير متوقّع في فحص التعرض — لا نعطل بقية النتائج بسببه
         exposure_info = None
 
+    # ── فحوصات المحتوى (المرحلة الخامسة) لصفحات HTML فقط ──
+    content_info: dict[str, Any] | None = None
+    try:
+        if "text/html" in response.headers.get("Content-Type", "").lower():
+            content = analyze_content(response.text, response.url)
+            checks.extend(content["checks"])
+            checks = sort_checks(checks)
+            content_info = content["info"]
+    except Exception:
+        content_info = None
+
+    # ── فحوصات DNS (المرحلة الخامسة) لأي هدف — توقيع النطاق وبريده ──
+    dns_info: dict[str, Any] | None = None
+    try:
+        parsed_final = urlparse(response.url)
+        dns = analyze_dns(parsed_final.hostname or "", timeout)
+        checks.extend(dns["checks"])
+        checks = sort_checks(checks)
+        dns_info = dns["info"]
+    except Exception:
+        dns_info = None
+
     score, grade, summary = compute_score(checks)
 
     return {
@@ -149,4 +173,6 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
         "headers": dict(response.headers),
         "ssl": ssl_info,
         "exposure": exposure_info,
+        "content": content_info,
+        "dns": dns_info,
     }

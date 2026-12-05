@@ -135,6 +135,53 @@ def main() -> int:
            "تصدير HTML مستقل يحمل الدرجة")
     expect(json.loads(reports.to_json(r2))["score"] == r2["score"], "تصدير JSON صالح")
 
+    print("== 5) فحوصات المحتوى وDNS (وحدات نقية + حقن محاكي) ==")
+    from security_analyzer.checks.content import analyze_content
+    from security_analyzer.checks.dns import analyze_dns
+
+    bad_html = ('<html><script src="http://evil.example/x.js"></script>'
+                '<img src="http://pics.example/a.png">'
+                '<form action="http://login.example/post"><input type="password"></form>'
+                '<a href="http://demo.example/home">home</a></html>')
+    cb = {c["id"]: c for c in analyze_content(bad_html, "https://demo.example/")["checks"]}
+    expect(cb["content_mixed"]["status"] == "failed", "مزج نشط (script http) → فاشل")
+    expect(cb["content_forms"]["status"] == "failed", "نموذج يرسل إلى http → فاشل")
+    expect(cb["content_links"]["status"] == "warning", "رابط داخلي واحد نازل → تحذير")
+    clean_html = ('<html><script src="/app.js"></script>'
+                  '<form action="/login"><input type="password"></form></html>')
+    cc = {c["id"]: c for c in analyze_content(clean_html, "https://demo.example/")["checks"]}
+    expect(all(cc[k]["status"] == "passed" for k in ("content_mixed", "content_forms",
+                                                     "content_links")),
+           "صفحة نظيفة → الفحوصات الثلاثة كاملة النقاط")
+    ch = analyze_content(bad_html, "http://demo.example/")["checks"]
+    expect(len(ch) == 1 and ch[0]["status"] == "info", "صفحة HTTP → فحص معلوماتي واحد")
+
+    def fake_doh_signed(name, rtype, timeout):
+        if rtype == "DNSKEY":
+            return {"Status": 0, "Answer": [{"type": 48, "data": "257 3 8 fake"}]}
+        if rtype == "TXT" and name.startswith("_dmarc"):
+            return {"Status": 0, "Answer": [{"type": 16, "data": '"v=DMARC1; p=quarantine"'}]}
+        if rtype == "TXT":
+            return {"Status": 0, "Answer": [{"type": 16, "data": '"v=spf1 ~all"'}]}
+        if rtype == "MX":
+            return {"Status": 0, "Answer": [{"type": 15, "data": "10 mail.example.com."}]}
+        return {"Status": 0, "Answer": []}
+
+    d1 = {c["id"]: c for c in analyze_dns("signed.example", 5,
+                                          doh_fetch=fake_doh_signed)["checks"]}
+    expect(d1["dns_dnssec"]["status"] == "passed", "DNSSEC موقّع → ناجح")
+    expect(d1["dns_email"]["status"] == "passed", "SPF+DMARC+MX → ناجح")
+
+    d2 = {c["id"]: c for c in analyze_dns("plain.example", 5,
+                                          doh_fetch=lambda n, t, to: {"Status": 0, "Answer": []})["checks"]}
+    expect(d2["dns_dnssec"]["status"] == "warning", "بلا توقيع → تحذير")
+    expect(d2["dns_email"]["status"] == "warning", "بلا سجلات بريد وبلا MX → تحذير")
+
+    d3 = {c["id"]: c for c in analyze_dns("down.example", 5,
+                                          doh_fetch=lambda n, t, to: None)["checks"]}
+    expect(all(d3[k]["status"] == "info" for k in ("dns_dnssec", "dns_email")),
+           "فشل المحلّل → حالات معلوماتية لا فشل")
+
     for s in servers:
         s.shutdown()
 
