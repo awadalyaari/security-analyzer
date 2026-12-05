@@ -26,6 +26,12 @@
           <b>العنوان:</b> <code>{{ r.final_url }}</code><br>
           <b>رمز الاستجابة:</b> {{ r.status_code }} · زمن الاستجابة {{ r.duration_ms }} ms<br>
           <b>وقت الفحص:</b> {{ r.scanned_at }} (UTC)<br>
+          {% if r.get('ssl') %}
+          <b>الشهادة:</b> صادرة من <code>{{ r.ssl.issuer or 'غير معروفة' }}</code>
+          {%- if r.ssl.days_left is not none %} — تنتهي {{ r.ssl.not_after }}
+          ({{ 'بعد ' + r.ssl.days_left | string + ' يوماً' if r.ssl.days_left >= 0 else 'منتهية منذ ' + (r.ssl.days_left | abs) | string + ' يوماً!' }})
+          {%- endif %}<br>
+          {% endif %}
           {% if r.redirects %}
           <b>إعادة توجيه:</b> {{ r.redirects | length }} خطوة من <code>{{ r.url }}</code><br>
           {% endif %}

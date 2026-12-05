@@ -49,6 +49,16 @@ def print_report(result: dict) -> None:
     print(f"العنوان        : {result['final_url']}")
     print(f"رمز الاستجابة  : {result['status_code']}  ({result['duration_ms']} ms)")
     print(f"وقت الفحص      : {result['scanned_at']} (UTC)")
+    ssl = result.get("ssl")
+    if ssl:
+        cert = f"صادرة من {ssl.get('issuer') or 'غير معروفة'}"
+        if ssl.get("not_after"):
+            cert += f" — تنتهي في {ssl['not_after']}"
+        if ssl.get("days_left") is not None:
+            d = ssl["days_left"]
+            cert += (f" (بعد {d} يوماً)" if d >= 0
+                     else f" (منتهية منذ {abs(d)} يوماً!)")
+        print(f"الشهادة        : {cert}")
     print(f"{BOLD}النتيجة        : {color}{result['score']}/100  [{grade}]{RESET}")
     s = result["summary"]
     print(f"الفحوصات       : {s['passed']} ناجح | {s['warnings']} تحذير | {s['failed']} فاشل")
@@ -91,6 +101,11 @@ def main() -> int:
         print(f"\n\033[91m✘ فشل الفحص: {result['error']}\033[0m", file=sys.stderr)
         if result.get("hint"):
             print(f"  {result['hint']}", file=sys.stderr)
+        ssl = result.get("ssl")
+        if ssl and (ssl.get("issuer") or ssl.get("not_after")):
+            print(f"  الشهادة المعلنة: صادرة من {ssl.get('issuer') or 'غير معروفة'}"
+                  + (f" — تنتهي في {ssl['not_after']}" if ssl.get("not_after") else ""),
+                  file=sys.stderr)
         return 2
 
     print_report(result)

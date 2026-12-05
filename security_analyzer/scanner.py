@@ -12,7 +12,9 @@ from urllib.parse import urlparse
 
 import requests
 
-from .checks.headers import analyze_headers, compute_score
+from .checks.base import compute_score, sort_checks
+from .checks.headers import analyze_headers
+from .checks.ssl import analyze_tls
 
 DEFAULT_TIMEOUT = 10
 USER_AGENT = (
@@ -36,7 +38,8 @@ def _normalize_url(url: str) -> str:
     if "://" not in url:
         url = "https://" + url
     parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme not in ("http", "https") or not parsed.netloc \
+            or any(ch.isspace() for ch in parsed.netloc):
         raise ScanError(f"العنوان غير صالح: {url!r}", "اكتبه بصيغة مثل: https://example.com")
     return url
 
@@ -72,12 +75,21 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
             headers={"User-Agent": USER_AGENT},
         )
     except requests.exceptions.SSLError as exc:
-        return _error_result(
+        # فشل التحقق من الشهادة — نجمع تشخيصات TLS مستقلة لنحدد السبب بدقة
+        parsed = urlparse(url)
+        tls = analyze_tls(parsed.hostname or "", parsed.port or 443, timeout)
+        trust = next((c for c in tls["checks"]
+                      if c["id"] == "ssl_trust" and c["status"] == "failed"), None)
+        result = _error_result(
             url,
             "فشل التحقق من شهادة SSL/TLS — الاتصال غير موثوق.",
+            trust["details"] if trust else
             f"التفاصيل: {str(exc)[:300]}. قد تكون الشهادة منتهية أو ملفّة (Self-signed) "
             "أو لا تطابق النطاق.",
         )
+        result["ssl"] = tls["info"]
+        result["ssl_checks"] = tls["checks"]
+        return result
     except requests.exceptions.Timeout:
         return _error_result(url, f"انتهت المهلة بعد {timeout} ثانية دون استجابة.",
                              "جرّب رفع المهلة أو تأكد أن الموقع يعمل.")
@@ -94,6 +106,20 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
     ]
     cookie_list = _extract_cookies(response)
     checks = analyze_headers(response.headers, cookie_list, response.url, redirects)
+
+    # ── فحوصات SSL/TLS المستقلة (المرحلة الثانية) عند توفر HTTPS ──
+    ssl_info: dict[str, Any] | None = None
+    if response.url.lower().startswith("https://"):
+        parsed = urlparse(response.url)
+        try:
+            tls = analyze_tls(parsed.hostname or "", parsed.port or 443, timeout)
+            checks.extend(tls["checks"])
+            checks = sort_checks(checks)
+            ssl_info = tls["info"]
+        except Exception:
+            # الفحص المستقل فشل غير متوقّعاً — لا نعطل نتيجة الرؤوس بسببه
+            ssl_info = None
+
     score, grade, summary = compute_score(checks)
 
     return {
@@ -109,4 +135,5 @@ def scan(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
         "summary": summary,
         "checks": checks,
         "headers": dict(response.headers),
+        "ssl": ssl_info,
     }
