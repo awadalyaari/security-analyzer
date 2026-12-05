@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تقرير فحص الأمان — {{ r.final_url }}</title>
+  <style>
+    :root { --border: #d9e0ee; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: #f4f6fb; color: #16213e;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif; line-height: 1.8;
+    }
+    .page { max-width: 860px; margin: 0 auto; padding: 2rem 1.2rem 3rem; }
+    h1 { font-size: 1.4rem; margin: 0 0 .2rem; }
+    .sub { color: #67718f; font-size: .9rem; margin-bottom: 1.4rem; }
+    .card { background: #fff; border: 1px solid #d9e0ee; border-radius: 12px;
+            padding: 1.3rem 1.5rem; margin-bottom: 1rem; }
+    .head { display: flex; align-items: center; gap: 1.6rem; flex-wrap: wrap; }
+    .circle {
+      width: 110px; height: 110px; border-radius: 50%; flex-shrink: 0;
+      background: radial-gradient(closest-side, #fff 77%, transparent 78% 100%),
+                  conic-gradient(#2563eb calc({{ r.score }} * 1%), #d9e0ee 0);
+      display: grid; place-items: center;
+    }
+    .circle b { font-size: 1.7rem; }
+    .circle small { display: block; color: #67718f; font-size: .72rem; text-align: center; }
+    .grade { font-size: 2.6rem; font-weight: 900; border: 3px solid currentColor;
+             border-radius: 12px; padding: .1em .35em; }
+    .grade.g-good { color: #15803d; } .grade.g-mid { color: #b45309; } .grade.g-bad { color: #b91c1c; }
+    .meta { font-size: .88rem; color: #475069; }
+    .meta code { direction: ltr; unicode-bidi: embed; font-size: .8rem; color: #16213e; }
+    .chips { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
+    .chip { background: #eef2ff; border-radius: 999px; padding: .25rem .8rem; font-size: .8rem; color: #37415f; }
+    .chip b { color: #16213e; }
+    table { width: 100%; border-collapse: collapse; margin-top: .6rem; font-size: .88rem; }
+    th, td { border: 1px solid #d9e0ee; padding: .45rem .7rem; text-align: right; }
+    th { background: #f1f4fa; color: #475069; }
+    .check { border-inline-start: 4px solid #94a3b8; }
+    .check.passed  { border-inline-start-color: #16a34a; }
+    .check.warning { border-inline-start-color: #d97706; }
+    .check.failed  { border-inline-start-color: #dc2626; }
+    .check h3 { margin: 0; font-size: 1rem; display: inline; }
+    .st { font-size: .8rem; border-radius: 999px; padding: .15rem .6rem; border: 1px solid currentColor; margin-inline-start: .5rem; }
+    .st.passed { color: #15803d; } .st.warning { color: #b45309; } .st.failed { color: #b91c1c; } .st.info { color: #2563eb; }
+    .pts { float: left; color: #67718f; font-size: .82rem; }
+    .check p { margin: .4rem 0 0; color: #475069; font-size: .9rem; }
+    .rec { color: #1e3a8a; } .rec::before { content: "⟳ التوصية: "; font-weight: 700; color: #2563eb; }
+    details { margin: 1rem 0; } details summary { cursor: pointer; color: #2563eb; font-weight: 700; }
+    .foot { color: #67718f; font-size: .8rem; margin-top: 1.5rem; }
+    .noprint { text-align: center; margin-bottom: 1.4rem; }
+    .noprint button {
+      background: #2563eb; color: #fff; border: none; border-radius: 8px;
+      padding: .6rem 1.6rem; font-size: .95rem; cursor: pointer; font-family: inherit;
+    }
+    @media print {
+      body { background: #fff; }
+      .page { padding: 0; max-width: none; }
+      .noprint { display: none; }
+      .card { break-inside: avoid; border-color: #ccc; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+
+    <div class="noprint">
+      <button onclick="window.print()">🖨 طباعة / حفظ PDF</button>
+    </div>
+
+    <h1>🛡️ تقرير فحص الأمان</h1>
+    <div class="sub">أنشئ بواسطة محلّل الأمان v{{ version }} — الاستخدام مسؤول: افحص فقط ما تملكه أو لديك إذن بفحصه</div>
+
+    <div class="card">
+      <div class="head">
+        <div class="circle"><div><b>{{ r.score }}</b><small>من 100</small></div></div>
+        {% set g = 'g-good' if r.score >= 70 else ('g-mid' if r.score >= 40 else 'g-bad') %}
+        <div class="grade {{ g }}">{{ r.grade }}</div>
+        <div class="meta">
+          <b>العنوان:</b> <code>{{ r.final_url }}</code><br>
+          <b>رمز الاستجابة:</b> {{ r.status_code }} · زمن الاستجابة {{ r.duration_ms }} ms<br>
+          <b>وقت الفحص:</b> {{ r.scanned_at }} (UTC)
+          {% if r.get('ssl') and r.ssl.issuer %}<br><b>الشهادة:</b> صادرة من {{ r.ssl.issuer }}{% if r.ssl.not_after %} — تنتهي في {{ r.ssl.not_after }}{% endif %}{% endif %}
+        </div>
+      </div>
+      <div class="chips">
+        <span class="chip">✔ ناجح: <b>{{ r.summary.passed }}</b></span>
+        <span class="chip">⚠ تحذير: <b>{{ r.summary.warnings }}</b></span>
+        <span class="chip">✘ فاشل: <b>{{ r.summary.failed }}</b></span>
+        <span class="chip">إجمالي الفحوصات: <b>{{ r.checks | length }}</b></span>
+      </div>
+    </div>
+
+    {% for c in r.checks %}
+    <div class="card check {{ c.status }}">
+      <h3>{{ c.title }}</h3>
+      <span class="st {{ c.status }}">{{ status_ar.get(c.status, c.status) }}</span>
+      <span class="pts">{% if c.max_points %}{{ c.points }}/{{ c.max_points }} نقطة{% else %}{{ '%+d' % c.points }} نقطة{% endif %} · الخطورة: {{ severity_ar.get(c.severity, c.severity) }}</span>
+      <p>{{ c.details }}</p>
+      {% if c.recommendation and c.status in ['failed', 'warning'] %}
+      <p class="rec">{{ c.recommendation }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    <details>
+      <summary>كل ترويسات الاستجابة ({{ r.headers | length }})</summary>
+      <table>
+        <tr><th>الترويسة</th><th>القيمة</th></tr>
+        {% for k, v in r.headers.items() %}
+        <tr><td><b>{{ k }}</b></td><td>{{ v }}</td></tr>
+        {% endfor %}
+      </table>
+    </details>
+
+    <div class="foot">
+      محلّل الأمان v{{ version }}{% if r.get('scan_id') %} — رقم الفحص في السجل: #{{ r.scan_id }}{% endif %} · {{ r.scanned_at }} UTC
+    </div>
+
+  </div>
+</body>
+</html>

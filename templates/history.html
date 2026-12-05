@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>سجل عمليات المسح — محلّل الأمان</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+
+    <div class="brand">
+      <div class="logo">🛡️</div>
+      <div>
+        <h1>محلّل الأمان <small>سجل عمليات المسح</small></h1>
+      </div>
+    </div>
+
+    {% if rows %}
+    <div class="card">
+      <table class="hist-table">
+        <tr>
+          <th>#</th><th>الدرجة</th><th>التقدير</th><th>العنوان</th><th>الوقت (UTC)</th><th></th>
+        </tr>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.id }}</td>
+          <td><b>{{ row.score }}</b></td>
+          <td><span class="grade-badge small grade-{{ 'A_plus' if row.grade == 'A+' else row.grade }}">{{ row.grade }}</span></td>
+          <td class="hist-url">{{ row.final_url }}</td>
+          <td class="hist-time">{{ row.scanned_at }}</td>
+          <td class="hist-actions">
+            <a href="{{ url_for('report', scan_id=row.id) }}">عرض</a> ·
+            <a href="{{ url_for('export_scan', scan_id=row.id, fmt='html') }}">HTML</a> ·
+            <a href="{{ url_for('export_scan', scan_id=row.id, fmt='json') }}">JSON</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <div class="card">
+      <p class="lead">لا توجد فحوصات محفوظة بعد — <a href="{{ url_for('index') }}">ابدأ أول فحص</a>.</p>
+    </div>
+    {% endif %}
+
+    <div class="actions noprint">
+      <a class="btn secondary" href="{{ url_for('index') }}">↩ فحص موقع جديد</a>
+    </div>
+
+    <p class="footer">
+      السجل يُخزَّن محلياً في قاعدة بيانات SQLite (ملف <code>data/scans.db</code> داخل المشروع) — ولا يُرفع لأي مكان.
+    </p>
+
+  </div>
+</body>
+</html>

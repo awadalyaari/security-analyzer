@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المواقع تحت المراقبة — محلّل الأمان</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+
+    <div class="brand">
+      <div class="logo">🛡️</div>
+      <div>
+        <h1>محلّل الأمان <small>المراقبة المستمرة</small></h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="lead">
+        أضف مواقعك هنا ليُفحص كل موقع تلقائياً كل فترة (افتراضياً كل 60 دقيقة عبر
+        <code style="direction:ltr">python cli.py --daemon</code> أو cron مع
+        <code style="direction:ltr">--monitor</code>)، ويصلك <b>تنبيه تراجع</b> فور
+        تدهور أي فحص مقارنة بالفحص السابق.
+      </p>
+      <form class="scan-form" action="{{ url_for('sites_add') }}" method="post">
+        <input type="url" name="url" placeholder="https://example.com" required>
+        <input type="number" name="interval" min="5" max="1440" value="60" title="فاصل الفحص بالدقائق"
+               style="max-width:110px; background:var(--panel-2); border:1px solid var(--border); color:var(--text); border-radius:10px; padding:.85rem .7rem; direction:ltr;">
+        <button class="btn" type="submit">➕ أضف للمتابعة</button>
+      </form>
+      {% if error %}
+      <div class="alert-error">✘ {{ error }}</div>
+      {% endif %}
+      <div class="chips">
+        <span class="chip">🔔 <a href="{{ url_for('alerts_page') }}">التنبيهات غير المؤكدة: <b>{{ unacked_alerts }}</b></a></span>
+        <span class="chip">فحص أي موقع فوراً من زر «فحص الآن»</span>
+      </div>
+    </div>
+
+    {% if sites %}
+    <div class="card">
+      <table class="hist-table">
+        <tr><th>#</th><th>الموقع</th><th>آخر درجة</th><th>آخر فحص (UTC)</th><th>الحالة</th><th>إجراءات</th></tr>
+        {% for s in sites %}
+        <tr>
+          <td>{{ s.id }}</td>
+          <td class="hist-url">{{ s.url }}</td>
+          <td>
+            {% if s.last_score is not none %}
+            <b>{{ s.last_score }}</b>
+            <span class="grade-badge small grade-{{ 'A_plus' if s.last_grade == 'A+' else s.last_grade }}">{{ s.last_grade }}</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="hist-time">{{ s.last_scanned_at or 'لم يُفحص بعد' }}</td>
+          <td>
+            {% if s.due %}
+            <span class="due-badge due-yes">مستحق الآن</span>
+            {% else %}
+            <span class="due-badge due-no">بعد {{ s.minutes_left }} دقيقة</span>
+            {% endif %}
+          </td>
+          <td class="hist-actions">
+            <form action="{{ url_for('sites_scan', site_id=s.id) }}" method="post" style="display:inline">
+              <button class="btn small secondary" type="submit">فحص الآن</button>
+            </form>
+            <form action="{{ url_for('sites_delete', site_id=s.id) }}" method="post" style="display:inline"
+                  onsubmit="return confirm('إزالة هذا الموقع من المراقبة وتنبيهاته؟')">
+              <button class="btn small danger" type="submit">حذف</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <div class="card">
+      <p class="lead">لا توجد مواقع تحت المراقبة بعد — أضف أول موقع من النموذج بالأعلى.</p>
+    </div>
+    {% endif %}
+
+    <div class="actions noprint">
+      <a class="btn secondary" href="{{ url_for('index') }}">↩ الرئيسية</a>
+      <a class="btn secondary" href="{{ url_for('alerts_page') }}">🔔 التنبيهات</a>
+      <a class="btn secondary" href="{{ url_for('history') }}">🕘 السجل</a>
+    </div>
+
+    <p class="footer">
+      ملاحظة: هذه الصفحة تدير القائمة فقط — الفحص الدوري الفعلي يعمل عبر
+      <code style="direction:ltr">python cli.py --daemon</code> أو مجدول خارجي (cron) ينادي
+      <code style="direction:ltr">python cli.py --monitor</code>.
+    </p>
+
+  </div>
+</body>
+</html>
