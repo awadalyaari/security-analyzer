@@ -46,6 +46,37 @@
       </div>
     </div>
 
+    {% if cmp %}
+    <div class="card compare-card">
+      <h2>📈 المقارنة مع الفحص السابق (#{{ cmp.prev_id }} — {{ cmp.prev_at }} UTC)</h2>
+      <div class="delta-line">
+        الدرجة: {{ cmp.prev_score }} → <b>{{ r.score }}</b>
+        {% if cmp.score_delta > 0 %}
+        <span class="delta up">↗ +{{ cmp.score_delta }}</span>
+        {% elif cmp.score_delta < 0 %}
+        <span class="delta down">↘ {{ cmp.score_delta }}</span>
+        {% else %}
+        <span class="delta same">→ بدون تغيير</span>
+        {% endif %}
+        {% if cmp.grade_changed %}<span class="grade-change">التقدير: {{ cmp.prev_grade }} → {{ r.grade }}</span>{% endif %}
+      </div>
+      {% if cmp.changes %}
+      <ul class="cmp-list">
+        {% for ch in cmp.changes %}
+        <li class="{{ ch.direction }}">
+          <b>{{ '✔ تحسّن' if ch.direction == 'improved' else '✘ تراجع' }}</b>: {{ ch.title }} —
+          {{ {'passed': 'ناجح', 'warning': 'تحذير', 'failed': 'فاشل'}.get(ch.old_status, ch.old_status) }}
+          → {{ {'passed': 'ناجح', 'warning': 'تحذير', 'failed': 'فاشل'}.get(ch.new_status, ch.new_status) }}
+          ({{ '%+d' % ch.delta }} نقطة)
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="cmp-none">لا تغيّر في حالة أي فحص فردي.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
     {% for c in r.checks %}
     <div class="check {{ c.status }}">
       <div class="check-head">
@@ -73,7 +104,13 @@
       </table>
     </details>
 
-    <div class="actions">
+    <div class="actions noprint">
+      {% if scan_id %}
+      <a class="btn secondary" href="{{ url_for('export_scan', scan_id=scan_id, fmt='html') }}">⬇ تنزيل HTML</a>
+      <a class="btn secondary" href="{{ url_for('export_scan', scan_id=scan_id, fmt='json') }}">⬇ تنزيل JSON</a>
+      {% endif %}
+      <button class="btn secondary" type="button" onclick="window.print()">🖨 طباعة / PDF</button>
+      <a class="btn secondary" href="{{ url_for('history') }}">🕘 السجل</a>
       <a class="btn secondary" href="{{ url_for('index') }}">↩ فحص موقع آخر</a>
     </div>
 

@@ -8,14 +8,18 @@
 
 from __future__ import annotations
 
+import json
+import os
 import socketserver
 import sys
+import tempfile
 import threading
 import http.server
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from security_analyzer import reports, storage  # noqa: E402
 from security_analyzer.scanner import scan  # noqa: E402
 from tests.fixture_server import Handler as ExposedHandler  # noqa: E402
 
@@ -106,6 +110,30 @@ def main() -> int:
                 "details", "recommendation"}
     expect(all(required <= set(c) for c in r["checks"] + r2["checks"]),
            "كل فحص يحمل الحقول الثمانية المطلوبة")
+
+    print("== 4) السجل (SQLite) والمقارنات والتصدير ==")
+    os.environ["SECURITY_ANALYZER_DB"] = os.path.join(tempfile.mkdtemp(), "smoke.db")
+    sid1 = storage.save_scan(r)       # الموقع المكشوف (8790)
+    sid2 = storage.save_scan(r2)      # الموقع النظيف (8791)
+    sid3 = storage.save_scan(dict(r2))  # فحص ثانٍ لنفس الهدف النظيف
+    expect(len(storage.list_scans()) == 3, "السجل يحفظ الفحوصات الثلاثة")
+    full = storage.get_scan(sid1)
+    expect(full is not None and full["score"] == r["score"]
+           and full["scan_id"] == sid1, "استرجاع فحص محفوظ كامل مع رقمه")
+    prev = storage.previous_scan(r2["final_url"], sid3)
+    expect(prev is not None and prev.get("scan_id") == sid2,
+           "previous_scan يجلب آخر فحص لنفس الوجهة النهائية")
+    cmp = storage.compare_scans(r2, storage.get_scan(sid1))
+    expect(cmp["score_delta"] > 0, "المقارنة: فرق الدرجة موجب (مكشوف → نظيف)")
+    improved = {c["id"] for c in cmp["changes"] if c["direction"] == "improved"}
+    expect({"exposure_secrets", "exposure_git"} <= improved,
+           "المقارنة: تحسّن فحوصات الأسرار وGit")
+    expect(all(c["direction"] == "improved" for c in cmp["changes"]),
+           "المقارنة: لا يوجد أي تراجع")
+    html = reports.to_html(r2)
+    expect(html.lstrip().startswith("<!DOCTYPE html") and str(r2["score"]) in html,
+           "تصدير HTML مستقل يحمل الدرجة")
+    expect(json.loads(reports.to_json(r2))["score"] == r2["score"], "تصدير JSON صالح")
 
     for s in servers:
         s.shutdown()

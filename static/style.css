@@ -140,3 +140,55 @@ table.headers-tbl th { color: var(--muted); background: var(--panel-2); }
 .actions .btn.secondary {
   background: none; border: 1px solid var(--border); color: var(--accent); font-weight: 500;
 }
+
+/* ── المرحلة 4: المقارنة والسجل والطباعة ── */
+.compare-card h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
+.delta-line { font-size: 1.05rem; margin-bottom: .8rem; }
+.delta {
+  display: inline-block; font-weight: 800; border-radius: 999px;
+  padding: .15rem .8rem; margin-inline-start: .5rem;
+}
+.delta.up { color: var(--green); border: 1px solid var(--green); }
+.delta.down { color: var(--red); border: 1px solid var(--red); }
+.delta.same { color: var(--muted); border: 1px solid var(--border); font-weight: 500; }
+.grade-change { color: var(--muted); font-size: .9rem; margin-inline-start: .6rem; }
+.cmp-list { list-style: none; padding: 0; margin: 0; }
+.cmp-list li { padding: .35rem 0; border-bottom: 1px dashed var(--border); font-size: .95rem; }
+.cmp-list li:last-child { border-bottom: none; }
+.cmp-list li.improved b { color: var(--green); }
+.cmp-list li.regressed b { color: var(--red); }
+.cmp-none { color: var(--muted); margin: 0; }
+
+table.hist-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+table.hist-table th, table.hist-table td {
+  border-bottom: 1px solid var(--border); padding: .55rem .6rem; text-align: right;
+}
+table.hist-table th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+table.hist-table tr:hover td { background: rgba(34, 211, 238, .04); }
+.hist-url { direction: ltr; text-align: left; font-family: Consolas, monospace; font-size: .85rem; }
+.hist-time { color: var(--muted); font-size: .8rem; direction: ltr; text-align: left; }
+.hist-actions a { color: var(--accent); text-decoration: none; }
+.hist-actions a:hover { text-decoration: underline; }
+.grade-badge.small { font-size: 1rem; padding: .05em .3em; border-radius: 8px; border-width: 1px; }
+
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .container { max-width: none; padding: 0; }
+  .noprint, .brand, details.headers { display: none !important; }
+  .card, .check {
+    background: #fff !important; border: 1px solid #bbb !important;
+    color: #111 !important; break-inside: avoid;
+  }
+  .card h2, .check-head h3, .card b, .chip b { color: #111 !important; }
+  .check p, .sev, .points, .meta, .footer, .chip { color: #444 !important; }
+  .check p.rec { color: #1e3a8a !important; }
+  .check p.rec::before { color: #2563eb; }
+  .pill, .delta { border-color: currentColor; }
+  .score-circle {
+    background: radial-gradient(closest-side, #fff 79%, transparent 80% 100%),
+                conic-gradient(#2563eb calc(var(--p) * 1%), #ddd 0) !important;
+  }
+  .score-circle .num, .score-circle .num small { color: #111 !important; }
+  .grade-badge { border-width: 2px; }
+  a { color: #2563eb; text-decoration: none; }
+}
