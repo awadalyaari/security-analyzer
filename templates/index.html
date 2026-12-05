@@ -36,10 +36,12 @@
       {% endif %}
 
       <div class="chips">
-        <span class="chip">المرحلة <b>5</b> — الرؤوس + TLS + التعرض + المحتوى + DNS</span>
+        <span class="chip">المرحلة <b>6</b> — فحص شامل + سجل ومقارنات + مراقبة مستمرة</span>
         <span class="chip">٢٤ فحصاً</span>
         <span class="chip">تقييم من <b>A+</b> إلى <b>F</b></span>
-        <span class="chip"><a href="{{ url_for('history') }}">🕘 سجل الفحوصات السابقة</a></span>
+        <span class="chip"><a href="{{ url_for('sites_page') }}">🌐 مواقع تحت المراقبة</a></span>
+        <span class="chip"><a href="{{ url_for('alerts_page') }}">🔔 التنبيهات{% if unacked_alerts %} ({{ unacked_alerts }}){% endif %}</a></span>
+        <span class="chip"><a href="{{ url_for('history') }}">🕘 سجل الفحوصات</a></span>
       </div>
     </div>
 

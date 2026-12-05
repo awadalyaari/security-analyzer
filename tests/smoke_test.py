@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import socketserver
@@ -15,11 +16,13 @@ import sys
 import tempfile
 import threading
 import http.server
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from security_analyzer import reports, storage  # noqa: E402
+from security_analyzer import monitor, reports, storage  # noqa: E402
+from security_analyzer.checks.base import compute_score  # noqa: E402
 from security_analyzer.scanner import scan  # noqa: E402
 from tests.fixture_server import Handler as ExposedHandler  # noqa: E402
 
@@ -181,6 +184,56 @@ def main() -> int:
                                           doh_fetch=lambda n, t, to: None)["checks"]}
     expect(all(d3[k]["status"] == "info" for k in ("dns_dnssec", "dns_email")),
            "فشل المحلّل → حالات معلوماتية لا فشل")
+
+    print("== 6) المراقبة المستمرة والتنبيهات ==")
+    target_url = r2["final_url"]  # http://127.0.0.1:8791/
+    sid_site, created = storage.add_site(target_url)
+    expect(created, "إضافة موقع إلى المراقبة")
+    _sid_dup, created_dup = storage.add_site(target_url)
+    expect(not created_dup and _sid_dup == sid_site, "منع تكرار الموقع نفسه")
+    site = storage.get_site(sid_site)
+    expect(site is not None and monitor.is_due(site),
+           "موقع بلا فحص سابق → مستحق الآن")
+
+    # نسخة متدهورة: فحص ملفات الأسرار يفشل
+    regressed = copy.deepcopy(r2)
+    for c in regressed["checks"]:
+        if c["id"] == "exposure_secrets":
+            c["status"], c["points"] = "failed", 0
+    regressed["score"], regressed["grade"], regressed["summary"] = \
+        compute_score(regressed["checks"])
+
+    queue = [dict(r2), regressed]
+
+    def fake_scan(url, timeout=10):
+        return copy.deepcopy(queue.pop(0))
+
+    now = datetime.now(timezone.utc)
+    out1 = monitor.run_due_checks(scan_fn=fake_scan, now=now)
+    expect(len(out1["ran"]) == 1 and out1["ran"][0].get("alerts") == 0,
+           "أول فحص للمراقبة → بلا تنبيهات")
+    site = storage.get_site(sid_site)
+    expect(site["last_score"] == r2["score"] and not monitor.is_due(site, now),
+           "الدرجة حُفظت والموقع صار غير مستحق")
+    out2 = monitor.run_due_checks(scan_fn=fake_scan,
+                                  now=now + timedelta(minutes=120))
+    expect(len(out2["ran"]) == 1 and len(out2["alerts"]) == 1,
+           "بعد انقضاء الفاصل → فحص جديد وكشف التراجع")
+    expect(out2["alerts"][0]["message"].startswith("تراجع")
+           and "ملفات الأسرار" in out2["alerts"][0]["message"],
+           "نص التنبيه يشرح البند المتدهور")
+    site = storage.get_site(sid_site)
+    expect(site["last_score"] == regressed["score"] < r2["score"],
+           "درجة الموقع تابعت التراجع")
+    expect(storage.unacked_count() == 1, "تنبيه غير مؤكد واحد")
+    alert_rows = storage.list_alerts()
+    expect(alert_rows[0]["site_url"] == target_url and alert_rows[0]["kind"] == "regressed",
+           "التنبيه مرتبط بموقعه ونوعه صحيح")
+    storage.ack_alerts()
+    expect(storage.unacked_count() == 0, "التأكيد يخفي التنبيهات")
+    storage.remove_site(sid_site)
+    expect(storage.get_site(sid_site) is None and storage.list_alerts() == [],
+           "إزالة الموقع تحذف تنبيهاته (CASCADE)")
 
     for s in servers:
         s.shutdown()

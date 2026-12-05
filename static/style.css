@@ -192,3 +192,15 @@ table.hist-table tr:hover td { background: rgba(34, 211, 238, .04); }
   .grade-badge { border-width: 2px; }
   a { color: #2563eb; text-decoration: none; }
 }
+
+/* ── المرحلة 6: المواقع المتابعة والتنبيهات ── */
+.due-badge {
+  font-size: .78rem; border-radius: 999px; padding: .18rem .7rem;
+  border: 1px solid currentColor; white-space: nowrap;
+}
+.due-yes { color: var(--yellow); }
+.due-no { color: var(--green); }
+.btn.small { padding: .35rem .8rem; font-size: .82rem; }
+.btn.danger { background: none; border: 1px solid var(--red); color: var(--red); font-weight: 500; }
+.alert-item p { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.alert-item p code { direction: ltr; }

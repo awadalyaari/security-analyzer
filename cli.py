@@ -2,9 +2,18 @@
 """واجهة سطر الأوامر لمحلّل الأمان.
 
 الاستخدام:
-    python cli.py https://example.com
-    python cli.py example.com --json
-    python cli.py example.com --timeout 15
+    python cli.py https://example.com                 # فحص كامل (يُحفظ في السجل)
+    python cli.py example.com --json                  # النتيجة JSON
+    python cli.py --history                           # سجل الفحوصات
+    python cli.py --show 12                           # عرض فحص محفوظ
+    python cli.py example.com --diff 12               # مقارنة مع فحص سابق
+    python cli.py example.com --export html --out r.html
+    python cli.py --add-site https://mysite.com       # إضافة موقع للمراقبة
+    python cli.py --sites                             # حالة المواقع المتابعة
+    python cli.py --monitor                           # فحص المواقع المستحقة الآن
+    python cli.py --daemon --interval 60              # حلقة مراقبة دائمة
+    python cli.py --alerts                            # تنبيهات التراجع
+    python cli.py --ack-alerts                        # تأكيد كل التنبيهات
 """
 
 from __future__ import annotations
@@ -12,9 +21,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
-from security_analyzer import reports, storage
-from security_analyzer.scanner import scan
+from security_analyzer import monitor, reports, storage
+from security_analyzer.scanner import DEFAULT_TIMEOUT, ScanError, normalize_url, scan
 
 STATUS_ICON = {"passed": "✔", "failed": "✘", "warning": "!", "info": "i"}
 STATUS_COLOR = {
@@ -39,6 +49,7 @@ SEVERITY_AR = {
     "low": "منخفض",
     "info": "معلوماتي",
 }
+STATUS_AR = {"passed": "ناجح", "warning": "تحذير", "failed": "فاشل", "info": "معلومة"}
 
 
 def print_report(result: dict) -> None:
@@ -80,9 +91,6 @@ def print_report(result: dict) -> None:
         if c["recommendation"] and c["status"] in ("failed", "warning"):
             print(f"{DIM}   ⟳ التوصية: {c['recommendation'][:150]}{RESET}")
     print("─" * 70)
-
-
-STATUS_AR = {"passed": "ناجح", "warning": "تحذير", "failed": "فاشل", "info": "معلومة"}
 
 
 def print_history(rows: list[dict]) -> None:
@@ -128,6 +136,46 @@ def print_compare(result: dict, cmp: dict, prev_id: int | None) -> None:
               f"({ch['new_points'] - ch['old_points']:+d} نقطة)")
 
 
+def print_sites(rows: list[dict]) -> None:
+    """يطبع قائمة المواقع المتابعة وحالتها."""
+    if not rows:
+        print("\nلا توجد مواقع تحت المراقبة — أضف واحداً: python cli.py --add-site https://example.com")
+        return
+    print()
+    print(f"{BOLD}════════ المواقع تحت المراقبة المستمرة ════════{RESET}")
+    print(f"{'#':>4}  {'الدرجة':>6}  {'التقدير':^7}  {'الحالة':<16} آخر فحص (UTC)      العنوان")
+    print("─" * 100)
+    for s in rows:
+        color = GRADE_COLOR.get(s["last_grade"] or "", DIM)
+        last_score = s["last_score"] if s["last_score"] is not None else "—"
+        last_grade = s["last_grade"] or "—"
+        if monitor.is_due(s):
+            state, scolor = "مستحق الآن", "\033[93m"
+        else:
+            state, scolor = f"بعد {monitor.minutes_until_due(s)} دقيقة", "\033[92m"
+        print(f"{s['id']:>4}  {last_score:>6}  {color}{last_grade:^7}{RESET}  "
+              f"{scolor}{state:<16}{RESET} {s['last_scanned_at'] or '—':<19} {s['url'][:38]}")
+    print("─" * 100)
+    unacked = storage.unacked_count()
+    note = f"🔔 تنبيهات تراجع غير مؤكدة: {unacked}" if unacked else "لا تنبيهات تراجع معلّقة"
+    print(f"{DIM}{note} — العرض: python cli.py --alerts | الفحص الآن: python cli.py --monitor{RESET}")
+
+
+def print_alerts(rows: list[dict]) -> None:
+    """يطبع تنبيهات التراجع."""
+    if not rows:
+        print("\nلا توجد تنبيهات — كل المواقع المتابعة مستقرة ✔")
+        return
+    print()
+    print(f"{BOLD}════════ تنبيهات التراجع ════════{RESET}")
+    for a in rows:
+        flag = "🔔" if not a["acknowledged"] else "·"
+        print(f"{flag} #{a['id']} [{a['site_url']}]  {a['message']}")
+        print(f"    {DIM}وقت الاكتشاف: {a['created_at']} (UTC) — فحص #{a['scan_id']}{RESET}")
+    print("─" * 84)
+    print(f"{DIM}لتأكيد/إخفاء كل التنبيهات: python cli.py --ack-alerts{RESET}")
+
+
 def do_export(result: dict, fmt: str, out: str | None, scan_id: int | None) -> int:
     """يصدّر نتيجة الفحص إلى ملف html أو json ويعيد 0 عند النجاح."""
     scan_id = scan_id or result.get("scan_id")
@@ -147,12 +195,27 @@ def do_export(result: dict, fmt: str, out: str | None, scan_id: int | None) -> i
         print(f"تعذّر كتابة الملف {out}: {exc}", file=sys.stderr)
         return 2
     print(f"\n✔ تم التصدير: {out}")
+    return 0
+
+
+def _sync_monitored_site(result: dict, scan_id: int | None) -> None:
+    """إن كان العنوان المفحوص موقعاً متابَعاً، يحدّث سجل المراقبة ويولّد التنبيهات."""
+    if not scan_id:
+        return
+    try:
+        site = (storage.get_site_by_url(result.get("final_url", ""))
+                or storage.get_site_by_url(result.get("url", "")))
+        if site:
+            storage.record_monitored_scan(site, result)
+    except Exception:
+        pass
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="security-analyzer",
-        description="فحص أمان مواقع الويب: الرؤوس، SSL/TLS، الملفات المكشوفة، سجل ومقارنات.",
+        description="فحص أمان مواقع الويب: الرؤوس، SSL/TLS، الملفات المكشوفة، "
+                    "المحتوى، DNS، سجل ومقارنات، ومراقبة مستمرة.",
     )
     parser.add_argument("url", nargs="?", help="العنوان المطلوب فحصه، مثل: https://example.com")
     parser.add_argument("--json", action="store_true", help="إخراج النتيجة بصيغة JSON")
@@ -166,12 +229,24 @@ def main() -> int:
     parser.add_argument("--export", choices=["html", "json"], metavar="FMT",
                         help="تصدير نتيجة الفحص الحالي إلى ملف")
     parser.add_argument("--out", metavar="PATH", help="مسار ملف التصدير (اختياري)")
+    parser.add_argument("--add-site", metavar="URL", help="إضافة موقع إلى قائمة المراقبة المستمرة")
+    parser.add_argument("--sites", action="store_true", help="عرض قائمة المواقع المتابعة وحالتها")
+    parser.add_argument("--remove-site", type=int, metavar="ID", help="إزالة موقع من المراقبة")
+    parser.add_argument("--monitor", action="store_true",
+                        help="فحص كل المواقع المستحقة الآن (مرة واحدة — مناسب لـ cron)")
+    parser.add_argument("--daemon", action="store_true",
+                        help="حلقة مراقبة مستمرة تعمل إلى حين الإيقاف بـ Ctrl+C")
+    parser.add_argument("--interval", type=int, metavar="MIN",
+                        help="فاصل المراقبة بالدقائق (افتراضي 60 — يُستخدم مع --add-site و --daemon)")
+    parser.add_argument("--alerts", action="store_true", help="عرض تنبيهات التراجع")
+    parser.add_argument("--ack-alerts", action="store_true", help="تأكيد/إخفاء كل التنبيهات غير المؤكدة")
     args = parser.parse_args()
 
-    # ── أوضاع العرض: السجل أو فحص محفوظ ──
+    interval = args.interval or monitor.DEFAULT_INTERVAL_MIN
+
+    # ── أوضاع العرض والإدارة ──
     if args.history is not None:
-        rows = storage.list_scans(url=None if args.history == "*" else args.history)
-        print_history(rows)
+        print_history(storage.list_scans(url=None if args.history == "*" else args.history))
         return 0
     if args.show is not None:
         stored = storage.get_scan(args.show)
@@ -180,9 +255,68 @@ def main() -> int:
             return 2
         print_report(stored)
         return 0
+    if args.add_site:
+        try:
+            url = normalize_url(args.add_site)
+        except ScanError as exc:
+            print(f"✘ {exc}", file=sys.stderr)
+            return 2
+        site_id, created = storage.add_site(url, interval_minutes=interval)
+        verb = "أُضيف" if created else "موجود مسبقاً"
+        print(f"✔ الموقع {verb} للمراقبة برقم #{site_id} — فحص كل {interval} دقيقة")
+        print(f"{DIM}الفحص الفوري الآن: python cli.py --monitor  |  القائمة: python cli.py --sites{RESET}")
+        return 0
+    if args.sites:
+        print_sites(storage.list_sites())
+        return 0
+    if args.remove_site is not None:
+        site = storage.get_site(args.remove_site)
+        if not site:
+            print(f"لا يوجد موقع برقم #{args.remove_site}", file=sys.stderr)
+            return 2
+        storage.remove_site(args.remove_site)
+        print(f"✔ أُزيل الموقع #{args.remove_site} ({site['url']}) من المراقبة وتنبيهاته")
+        return 0
+    if args.monitor:
+        out = monitor.run_due_checks(timeout=args.timeout)
+        if not out["ran"]:
+            print("لا مواقع مستحقة للفحص الآن — كلها ضمن فاصلها الزمني ✔")
+            return 0
+        for entry in out["ran"]:
+            if "error" in entry:
+                print(f"✘ {entry['url']}: {entry['error']}")
+            else:
+                color = GRADE_COLOR.get(entry.get("grade") or "", "")
+                print(f"✔ {entry['url']}: {entry.get('score')}/100 {color}[{entry.get('grade')}]{RESET}"
+                      + (f" — 🔔 {entry['alerts']} تنبيه تراجع" if entry.get("alerts") else ""))
+        print(f"{DIM}تنبيهات معلّقة: {storage.unacked_count()} (العرض: python cli.py --alerts){RESET}")
+        return 0
+    if args.daemon:
+        print(f"🔁 حلقة المراقبة تعمل — فحص كل {interval} دقيقة (Ctrl+C للإيقاف)")
+        try:
+            while True:
+                out = monitor.run_due_checks(timeout=args.timeout)
+                stamp = time.strftime("%H:%M:%S")
+                if out["ran"]:
+                    print(f"[{stamp}] فُحص {len(out['ran'])} موقعاً — "
+                          f"تنبيهات جديدة: {len(out['alerts'])}")
+                else:
+                    print(f"[{stamp}] لا مواقع مستحقة الآن")
+                time.sleep(interval * 60)
+        except KeyboardInterrupt:
+            print("\nأُوقفت حلقة المراقبة.")
+            return 0
+    if args.alerts:
+        print_alerts(storage.list_alerts())
+        return 0
+    if args.ack_alerts:
+        n = storage.ack_alerts()
+        print(f"✔ حُقّقت/أُخفيت {n} تنبيهاً")
+        return 0
     if not args.url:
-        parser.error("أدخل عنواناً للفحص، أو استخدم --history / --show")
+        parser.error("أدخل عنواناً للفحص، أو استخدم --history / --sites / --monitor")
 
+    # ── الفحص المباشر ──
     result = scan(args.url, timeout=args.timeout)
 
     if not result.get("ok"):
@@ -199,11 +333,13 @@ def main() -> int:
                       file=sys.stderr)
         return 2
 
-    # ── الحفظ في السجل (افتراضياً) ──
+    # ── الحفظ في السجل (افتراضياً) + مزامنة المراقبة إن كان موقعاً متابَعاً ──
     scan_id = None
     if not args.no_save:
         try:
             scan_id = storage.save_scan(result)
+            result["scan_id"] = scan_id
+            _sync_monitored_site(result, scan_id)
         except Exception as exc:
             print(f"{DIM}تنبيه: تعذّر الحفظ في السجل: {exc}{RESET}", file=sys.stderr)
 

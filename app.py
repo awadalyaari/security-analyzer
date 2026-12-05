@@ -6,22 +6,33 @@
 
 from __future__ import annotations
 
-from flask import Flask, Response, abort, jsonify, render_template, request
+from flask import (Flask, Response, abort, jsonify, redirect, render_template,
+                   request, url_for)
 
-from security_analyzer import __version__, reports, storage
-from security_analyzer.scanner import DEFAULT_TIMEOUT, scan
+from security_analyzer import __version__, monitor, reports, storage
+from security_analyzer.scanner import (DEFAULT_TIMEOUT, ScanError, normalize_url,
+                                       scan)
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 
 
 def _render_report(result: dict, error: str = "", hint: str = "", url: str = ""):
-    """يصيّر صفحة التقرير مع المقارنة بالفحص السابق إن وجد."""
+    """يصيّر صفحة التقرير مع المقارنة بالفحص السابق إن وجد.
+
+    يحفظ الفحص في السجل، وإن كان الهدف موقعاً متابَعاً يزامن سجل المراقبة
+    ويولّد تنبيهات التراجع تلقائياً.
+    """
     scan_id = None
     cmp = None
     if not error:
         try:
             scan_id = storage.save_scan(result)
+            result["scan_id"] = scan_id
+            site = (storage.get_site_by_url(result.get("final_url", ""))
+                    or storage.get_site_by_url(result.get("url", "")))
+            if site:
+                storage.record_monitored_scan(site, result)
             prev = storage.previous_scan(result.get("final_url", ""), scan_id)
             if prev:
                 cmp = storage.compare_scans(result, prev)
@@ -35,7 +46,8 @@ def _render_report(result: dict, error: str = "", hint: str = "", url: str = "")
 
 @app.route("/")
 def index():
-    return render_template("index.html", version=__version__)
+    return render_template("index.html", version=__version__,
+                           unacked_alerts=storage.unacked_count())
 
 
 @app.route("/scan", methods=["POST"])
@@ -43,21 +55,18 @@ def do_scan():
     url = (request.form.get("url") or "").strip()
     if not url:
         return render_template("index.html", version=__version__,
+                               unacked_alerts=storage.unacked_count(),
                                error="أدخل عنوان الموقع أولاً.")
     timeout = request.form.get("timeout", type=int, default=DEFAULT_TIMEOUT) or DEFAULT_TIMEOUT
     result = scan(url, timeout=min(max(timeout, 3), 30))
     if not result.get("ok"):
-        return _render_report_error(result, url)
+        return render_template(
+            "index.html", version=__version__,
+            unacked_alerts=storage.unacked_count(),
+            error=result.get("error", "فشل الفحص."),
+            hint=result.get("hint", ""), url=url,
+        )
     return _render_report(result)
-
-
-def _render_report_error(result: dict, url: str):
-    """صفحة الخطأ مع إبقاء تشخيص SSL إن وجد."""
-    return render_template(
-        "index.html", version=__version__,
-        error=result.get("error", "فشل الفحص."),
-        hint=result.get("hint", ""), url=url,
-    )
 
 
 @app.route("/history")
@@ -97,6 +106,68 @@ def export_scan(scan_id: int, fmt: str):
     )
 
 
+# ── المراقبة المستمرة (المرحلة السادسة) ──
+
+@app.route("/sites")
+def sites_page():
+    error = request.args.get("error", "")
+    sites_view = []
+    for s in storage.list_sites():
+        view = dict(s)
+        view["due"] = monitor.is_due(s)
+        view["minutes_left"] = monitor.minutes_until_due(s)
+        sites_view.append(view)
+    return render_template("sites.html", sites=sites_view, version=__version__,
+                           unacked_alerts=storage.unacked_count(), error=error)
+
+
+@app.route("/sites/add", methods=["POST"])
+def sites_add():
+    url = (request.form.get("url") or "").strip()
+    interval = request.form.get("interval", type=int) or monitor.DEFAULT_INTERVAL_MIN
+    interval = min(max(interval, 5), 1440)
+    if not url:
+        return redirect(url_for("sites_page", error="أدخل عنوان الموقع أولاً."))
+    try:
+        url = normalize_url(url)
+    except ScanError as exc:
+        return redirect(url_for("sites_page", error=str(exc)))
+    storage.add_site(url, interval_minutes=interval)
+    return redirect(url_for("sites_page"))
+
+
+@app.route("/sites/<int:site_id>/scan", methods=["POST"])
+def sites_scan(site_id: int):
+    site = storage.get_site(site_id)
+    if not site:
+        abort(404)
+    result = scan(site["url"], timeout=DEFAULT_TIMEOUT)
+    if not result.get("ok"):
+        return redirect(url_for("sites_page",
+                                error=result.get("error", "فشل الفحص.")))
+    # record_monitored_scan يحفظ الفحص ويحدّث الموقع ويولّد تنبيهات التراجع
+    storage.record_monitored_scan(site, result)
+    return redirect(url_for("report", scan_id=result["scan_id"]))
+
+
+@app.route("/sites/<int:site_id>/delete", methods=["POST"])
+def sites_delete(site_id: int):
+    storage.remove_site(site_id)
+    return redirect(url_for("sites_page"))
+
+
+@app.route("/alerts")
+def alerts_page():
+    rows = storage.list_alerts(unacked_only=False, limit=200)
+    return render_template("alerts.html", alerts=rows, version=__version__)
+
+
+@app.route("/alerts/ack", methods=["POST"])
+def alerts_ack():
+    storage.ack_alerts()
+    return redirect(url_for("alerts_page"))
+
+
 @app.route("/api/scan")
 def api_scan():
     """واجهة برمجية JSON للاستخدام الآلي."""
@@ -106,6 +177,10 @@ def api_scan():
     if result.get("ok") and request.args.get("save", "1") != "0":
         try:
             result["scan_id"] = storage.save_scan(result)
+            site = (storage.get_site_by_url(result.get("final_url", ""))
+                    or storage.get_site_by_url(result.get("url", "")))
+            if site:
+                storage.record_monitored_scan(site, result)
         except Exception:
             pass
     return jsonify(result), (200 if result.get("ok") else 400)

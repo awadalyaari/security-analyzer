@@ -34,6 +34,11 @@ class ScanError(Exception):
         self.hint = hint
 
 
+def normalize_url(url: str) -> str:
+    """توحيد صيغة العنوان (يضيف https إن غاب) — واجهة عامة للواجهتين."""
+    return _normalize_url(url)
+
+
 def _normalize_url(url: str) -> str:
     url = url.strip()
     if not url:

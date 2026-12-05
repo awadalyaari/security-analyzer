@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تنبيهات التراجع — محلّل الأمان</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+
+    <div class="brand">
+      <div class="logo">🛡️</div>
+      <div>
+        <h1>محلّل الأمان <small>تنبيهات التراجع</small></h1>
+      </div>
+    </div>
+
+    {% if alerts %}
+    {% if unacked %}
+    <div class="actions noprint">
+      <form action="{{ url_for('alerts_ack') }}" method="post">
+        <button class="btn secondary" type="submit">✔ تأكيد/إخفاء كل التنبيهات ({{ unacked }})</button>
+      </form>
+    </div>
+    {% endif %}
+    {% for a in alerts %}
+    <div class="check {{ 'failed' if not a.acknowledged else 'passed' }} alert-item">
+      <div class="check-head">
+        <h3>{{ '🔔' if not a.acknowledged else '·' }} {{ a.message }}</h3>
+        <span class="pill failed">تراجع</span>
+        <span class="sev">فحص #{{ a.scan_id }} · {{ a.created_at }} (UTC)</span>
+      </div>
+      <p>
+        الموقع: <code>{{ a.site_url }}</code>
+        — <a href="{{ url_for('report', scan_id=a.scan_id) }}">عرض تقرير الفحص</a>
+        {% if not a.acknowledged %}
+        · <form action="{{ url_for('alerts_ack') }}" method="post" style="display:inline">
+            <button class="btn small secondary" type="submit">تأكيد</button>
+          </form>
+        {% endif %}
+      </p>
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="card">
+      <p class="lead">لا توجد تنبيهات — كل المواقع المتابَعة مستقرة، أو لم تحدث أي تراجعات بعد ✔</p>
+    </div>
+    {% endif %}
+
+    <div class="actions noprint">
+      <a class="btn secondary" href="{{ url_for('sites_page') }}">🌐 المواقع المتابَعة</a>
+      <a class="btn secondary" href="{{ url_for('index') }}">↩ الرئيسية</a>
+    </div>
+
+    <p class="footer">
+      التنبيه تُولَّد تلقائياً عند كل إعادة فحص لموقع متابَع إذا تدهورت حالة أي فحص فردي مقارنةً بالفحص السابق.
+    </p>
+
+  </div>
+</body>
+</html>
